@@ -1,0 +1,127 @@
+Bitacora - Preparacion del proyecto con CI
+Fecha: 3 de abril de 2026
+
+---
+
+Primero revise que tuviera todo instalado en mi maquina. Estoy en macOS.
+- node --version -> v24.2.0 (lo tengo con nvm)
+- npm --version -> v11.3.0
+- git --version -> 2.51.2
+- Docker ya lo tenia instalado de antes
+- VS Code tambien ya lo tenia
+
+Instale las extensiones que pide el documento en VS Code:
+ESLint, Prettier, SonarQube, Jest, Error Lens, GitLens y la extension de Docker.
+Algunas ya las tenia, otras las tuve que buscar en el marketplace.
+
+---
+
+Empece inicializando el proyecto. Hice git init y npm init -y en la carpeta del proyecto.
+Se genero el package.json basico.
+
+Cree las carpetas src/ para el codigo y __tests__/ para los tests.
+
+---
+
+Luego instale todas las dependencias de desarrollo con:
+npm install --save-dev eslint prettier eslint-config-prettier eslint-plugin-prettier husky lint-staged typescript @typescript-eslint/parser @typescript-eslint/eslint-plugin eslint-plugin-import jest ts-jest @types/jest
+
+Se instalaron 583 paquetes. Salieron unos warnings de que glob y inflight estan deprecados
+pero nada grave, 0 vulnerabilidades.
+
+---
+
+Cree el archivo .prettierrc con la configuracion que viene en el documento de referencia
+(90 caracteres por linea, 2 espacios, comillas simples, punto y coma, etc).
+
+Cree el .eslintrc.json tambien siguiendo el documento. Usa el parser de typescript-eslint,
+tiene reglas para prohibir any, manejar promesas correctamente, ordenar imports, etc.
+
+---
+
+Para TypeScript cree el tsconfig.json con strict mode, target ES2020, salida en dist/.
+
+---
+
+Aqui tuve un problema con Jest. Primero cree el archivo de configuracion como jest.config.ts
+(en TypeScript) pero cuando corri npm test me dio error:
+
+  "Jest: Failed to parse the TypeScript config file jest.config.ts"
+  "ts-node is required for the TypeScript configuration files"
+
+Basicamente Jest no podia leer el config en TypeScript sin ts-node instalado.
+En vez de instalar otra dependencia lo cambie a jest.config.js (JavaScript normal) y con eso funciono.
+
+Pero luego me salio otro error. Los tests no compilaban porque TypeScript no encontraba
+los tipos de Jest (describe, it, expect):
+
+  "Cannot find name 'describe'. Do you need to install type definitions for a test runner?"
+
+El problema era que el tsconfig.json excluia los archivos de test. La solucion fue crear
+un tsconfig.test.json que extiende del principal pero incluye la carpeta __tests__ y
+agrega los tipos de jest. En jest.config.js le apunte a ese tsconfig.
+
+Despues de eso corri npm test otra vez y paso todo bien: 2 tests, 2 passed.
+Tambien npm run build compilo sin errores.
+
+---
+
+Para Husky primero intente con npx husky install pero me dijo que ese comando esta
+deprecado en la version 9. Use npx husky init y eso si funciono.
+
+Se creo la carpeta .husky/ con un pre-commit que por default tenia "npm test".
+Lo cambie para que ejecute "npx lint-staged" (asi antes de cada commit se corre
+eslint --fix y prettier --write solo sobre los archivos que estan en staging).
+
+Cree tambien el hook pre-push con "npm test" para que si los tests fallan
+no te deje hacer push.
+
+---
+
+En el package.json agregue los scripts:
+- test: jest
+- lint: eslint . --ext .ts,.js
+- format: prettier --write .
+- format:check: prettier --check .
+- build: tsc
+- prepare: husky
+
+Y la seccion de lint-staged para archivos .ts y .js.
+
+---
+
+Por ultimo cree el workflow de GitHub Actions en .github/workflows/ci.yml.
+Se ejecuta en push y pull_request a main y develop. Prueba con Node 18 y 20.
+El pipeline hace: checkout, install, audit de seguridad, check de formato,
+lint, check de tipos, tests y build.
+
+Tambien cree el .gitignore para no subir node_modules, dist, .env, etc.
+
+---
+
+Al intentar hacer el primer commit con "git commit -m "preparacion esencial de proyecto""
+me dio un error. El pre-commit hook ejecuto lint-staged, que a su vez corrio eslint --fix,
+y ESLint fallo con este mensaje:
+
+  "ESLint couldn't find an eslint.config.(js|mjs|cjs) file."
+
+El problema era que tenia instalado ESLint v9 (9.39.4) pero el archivo de configuracion
+era .eslintrc.json, que es el formato antiguo. Desde ESLint v9, el formato por defecto
+es "flat config" y requiere un archivo eslint.config.js en vez de .eslintrc.json.
+
+Para arreglarlo:
+1. Elimine el archivo .eslintrc.json (formato viejo).
+2. Cree un nuevo archivo eslint.config.js con el formato flat config.
+   - Use los paquetes @eslint/js y typescript-eslint para la configuracion.
+   - Mantuve las mismas reglas que tenia antes (no-explicit-any, no-floating-promises,
+     no-misused-promises, await-thenable, no-console, etc).
+   - Quite la regla de import/order porque eslint-plugin-import no tiene soporte
+     estable para flat config todavia.
+   - Configure projectService con allowDefaultProject para que ESLint pudiera
+     analizar los archivos de test usando el tsconfig.test.json.
+3. Instale los paquetes typescript-eslint y @eslint/js como dependencias de desarrollo.
+4. Actualice el script "lint" en package.json de "eslint . --ext .ts,.js" a "eslint ."
+   porque en flat config la opcion --ext ya no existe, se controla desde el config.
+
+Despues de estos cambios corri npx eslint . y paso sin errores.
+Tambien npm test siguio pasando correctamente (2 tests, 2 passed).
